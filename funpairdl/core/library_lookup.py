@@ -207,14 +207,18 @@ def _found_through_folder(found_by: dict | None, videos: list[dict],
     or backup list, and the file found is one of their other works. Three
     posts were merged into such works (S085 and S092 into "Lauma", a
     45-minute "Double Paizuri" into the 15-minute "No-hands Boobjob") and
-    their own videos never fetched; the panel asks instead."""
+    their own videos never fetched; the panel asks instead.
+
+    "The work's length" is the same video's: within a second (hosts round
+    to whole seconds). A wider margin took S094's 181 s video for the
+    archive's 178.6 s "Shiranui's care" and merged the post into it."""
     if not found_by or not found_by.get("pack"):
         return False
     for v in videos:
         if v is found_by or v.get("pack") or (v.get("role") or "") not in _WORK_ROLES:
             continue
         d = float(v.get("duration") or 0)
-        if not (d and duration and abs(d - duration) <= max(3.0, 0.02 * max(d, duration))):
+        if not (d and duration and abs(d - duration) <= 1.0):
             return True
     return False
 

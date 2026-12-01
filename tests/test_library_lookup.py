@@ -232,3 +232,10 @@ class TestFoundThroughAScriptersFolder:
         # The post's only link is the folder: nothing of its own disagrees.
         res = self._run(tmp_path, [])
         assert res["via_folder"] is False
+
+    def test_own_video_two_seconds_off_is_another_work(self, tmp_path):
+        # The work's script ends at 120 s; the post's own video runs 122 s:
+        # another video of about its length, not a copy of it.
+        res = self._run(tmp_path, [{"url": "https://mega.nz/file/mockown2#k",
+                                    "duration": 122.0, "role": "chosen"}])
+        assert res["via_folder"] is True

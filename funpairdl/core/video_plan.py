@@ -1123,12 +1123,26 @@ def _mark_crowded_and_strays(videos: list[VideoSpec], scripts: list[dict], title
         # sibling work ("Full Double Paizuri" beside the list's "Gyaru
         # No-hand Paizuri" — in the library, so the post was merged into
         # it and its own 45-minute video never fetched).
+        #
+        # Nor does a length alone make a folder file the post's: the post's
+        # video is found, and an archive of a hundred works has others of
+        # about its length (S094's 181 s video beside the archive's 178 s
+        # and 180 s works; the 178 s one was a library work by its bytes,
+        # and the post was merged into it). A byte-for-byte copy of the
+        # found video still is one, whatever it is called.
         own_sets = [w for w in (c - _STOP_WORDS for c, _ in own) if w]
         words_of = {v.url: _core_tokens(v.stem) - _STOP_WORDS for v in in_big}
-        if any(w <= words_of[v.url] for v in in_big for w in own_sets):
-            anchored = [v for v in in_big
-                        if any(len(w & words_of[v.url]) >= 2 or w <= words_of[v.url] for w in own_sets)
-                        or (v.duration and any(not _duration_differs(v.duration, sl) for sl in own_lens))]
+        outside_sizes = {v.size for v in videos
+                         if v.size and not v.failed and not (v.pack and per_pack[v.pack] >= 2)}
+        named_words = (_core_tokens(title or "") | own_words) - _STOP_WORDS
+
+        def _copy(v: VideoSpec) -> bool:
+            return bool(v.size) and v.size in outside_sizes
+        if any(_copy(v) or any(w <= words_of[v.url] for w in own_sets) for v in in_big):
+            anchored = [v for v in in_big if _copy(v) or any(
+                len(w & words_of[v.url]) >= 2 or w <= words_of[v.url] for w in own_sets)]
+        else:
+            anchored = [v for v in in_big if words_of[v.url] & named_words]
     if anchored or covered:
         related += anchored
     else:

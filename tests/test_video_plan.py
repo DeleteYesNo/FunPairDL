@@ -891,3 +891,29 @@ class TestBooruHostInNames:
                                    {"name": "Mock Heroine wants a treat.funscript", "duration": 0, "pack": True}])
         assert res["roles"][other.url] == "unrelated"
         assert res["roles"][booru.url] != "unrelated"
+
+    def test_a_length_alone_brings_no_archive_file_in(self):
+        # The post's own video (181 s) and scripts named only by a release
+        # code; the scripter's archive holds a byte copy of the video and
+        # other works of 178 s and 180 s. Those two were chosen by length,
+        # and the 178 s one, a library work, swallowed the post.
+        folder = "https://mega.nz/folder/mockarc3#key"
+        own = _v("https://mega.nz/file/mockown3#key", "ClipSaver_xyz789_(1920p).mp4",
+                 duration=181.0, size=105_000_000)
+        copy = _p(f"{folder}/file/c0", "ClipSaver_xyz789_(1920p).mp4", pack=folder)
+        copy.duration, copy.size = 181.0, 105_000_000
+        others = []
+        for i, (name, dur, size) in enumerate([("remote_control.mp4", 178.0, 270_000_000),
+                                               ("Another Dance v2.mp4", 180.0, 250_000_000),
+                                               ("Heroine - Series.mp4", 50.0, 29_000_000)]):
+            v = _p(f"{folder}/file/o{i}", name, pack=folder)
+            v.duration, v.size = dur, size
+            others.append(v)
+        res = plan_videos([own, copy, *others], Prefs(), title="【Free】【S003】【Multi-axis】 mock mama", scripts=[
+            {"name": "S003.funscript", "duration": 181.3},
+            {"name": "S003.pitch.funscript", "duration": 181.3},
+            {"name": "Heroine - Series.funscript", "duration": 0, "pack": True},
+        ])
+        assert res["roles"][own.url] == "chosen"
+        assert res["roles"][copy.url] == "alternate"
+        assert {res["roles"][v.url] for v in others} == {"unrelated"}
