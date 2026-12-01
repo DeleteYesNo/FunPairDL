@@ -1465,6 +1465,31 @@ def test_guessed_pairings_of_one_length_are_one_work():
     assert len(groups[0]["videos"]) == 2 and len(groups[0]["scripts"]) == 2
 
 
+def test_guessed_renders_stay_one_work_beside_another_work_of_the_post():
+    # Four outfit renders of one animation, two takes of its script (plain,
+    # Handy2) named after neither, and a reply's compilation with a script of
+    # its name. The compilation kept the renders apart and the two scripts
+    # were dealt to two renders by position.
+    folder = "https://mega.nz/folder/mockmeg#k/file/"
+    renders = [PairItem(url=folder + f"r{i}", filename=f"[MockStudio] Heroine - Table ({tag}) [Extended].mp4",
+                        file_type=FileType.VIDEO)
+               for i, tag in enumerate(["outfit3", "outfit2", "nude", "outfit1"])]
+    comp = PairItem(url="https://gofile.io/d/mockcomp", filename="MockStudio Heroine - Table compilation.mp4",
+                    file_type=FileType.VIDEO)
+    s1 = _vi("MockStudio Heroine - Table Extended.funscript", FileType.FUNSCRIPT)
+    s2 = _vi("(Handy2) MockStudio Heroine - Table Extended.funscript", FileType.FUNSCRIPT)
+    sc = _vi("MockStudio Heroine - Table compilation.funscript", FileType.FUNSCRIPT)
+    durations = {**{r.url: 192.0 for r in renders}, s1.url: 192.33, s2.url: 192.37,
+                 comp.url: 153.9, sc.url: 153.9}
+    groups = QueueManager().plan_bundle_split(
+        [*renders, comp, s1, s2, sc], None, "[MockStudio] Heroine - Table [+Extended version]",
+        durations=durations)
+    assert groups is not None and len(groups) == 2
+    work = next(g for g in groups if len(g["videos"]) == 4)
+    assert {s.url for s in work["scripts"]} == {s1.url, s2.url}
+    assert work["name"] == "[MockStudio] Heroine - Table [Extended]"
+
+
 class TestLowSpace:
     """New downloads wait while the disk they write to is short of free
     space; the user can let them go on until it has room again."""

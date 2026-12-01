@@ -2631,20 +2631,37 @@ class QueueManager:
         # Every pairing a guess (order), and every video and script one
         # length: one work — renders of it, and takes of its script
         # ("Normal" / "Hardcore") — not a work per video dealt a script each.
-        if durations and len(groups) >= 2 and all(
-                b in ("order", "none", "") for g in groups for b in g["script_basis"].values()):
-            vl = [durations.get(v.url) or durations.get(v.resolved_url or "") for g in groups for v in g["videos"]]
-            sl = [durations.get(s.url) for g in groups for s in g["scripts"]]
-            if vl and all(vl) and sl and all(sl) and max(vl) - min(vl) <= 1.0 and all(
+        # Judged over the guessed groups alone: another work of the post
+        # paired by name (a reply's compilation) kept four outfit renders of
+        # one animation apart, and their two scripts went to two of them by
+        # position, the other two left with none.
+        if durations and len(groups) >= 2:
+            guessed = [g for g in groups
+                       if all(b in ("order", "none", "") for b in g["script_basis"].values())]
+            vl = [durations.get(v.url) or durations.get(v.resolved_url or "") for g in guessed for v in g["videos"]]
+            sl = [durations.get(s.url) for g in guessed for s in g["scripts"]]
+            if len(guessed) >= 2 and vl and all(vl) and sl and all(sl) and max(vl) - min(vl) <= 1.0 and all(
                     abs(x - vl[0]) <= max(3.0, 0.02 * vl[0]) for x in sl):
-                first = groups[0]
-                for g in groups[1:]:
+                first = guessed[0]
+                for g in guessed[1:]:
                     first["videos"].extend(g["videos"])
                     first["scripts"].extend(g["scripts"])
                     first["script_basis"].update(g["script_basis"])
-                groups = [first]
-                if pair_name:
+                names = [g["name"] for g in guessed]
+                groups = [g for g in groups if g is first or g not in guessed]
+                if pair_name and len(groups) == 1:
                     first["name"] = sanitize_filename(self._clean_title(pair_name)) or first["name"]
+                elif len(set(names)) > 1:
+                    # Named by what the renders share: "Work (outfit3)
+                    # [Extended]" beside "(nude)", "(outfit1)"… is "Work
+                    # [Extended]".
+                    tag = re.compile(r"\s*[(\[][^)\]]*[)\]]")
+                    common = set(tag.findall(names[0]))
+                    for n in names[1:]:
+                        common &= set(tag.findall(n))
+                    bare = re.sub(r"\s{2,}", " ", tag.sub(
+                        lambda m: m.group(0) if m.group(0) in common else "", names[0])).strip()
+                    first["name"] = sanitize_filename(bare) or first["name"]
 
         # A script-less video of exactly a scripted video's length and named
         # alike is that work's variant — the same animation with another
