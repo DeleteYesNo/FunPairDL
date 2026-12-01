@@ -1155,6 +1155,20 @@ def _mark_crowded_and_strays(videos: list[VideoSpec], scripts: list[dict], title
         related += _belongs(s_items) + [
             v for v in in_big
             if v.name and Path(v.name).stem.strip().lower() in stems]
+    # A folder whose videos nearly all come with a script of their very
+    # name is the scripted collection the post shares, not a scripter's
+    # video archive (S092's: ~60 videos, 2 scripted). A reply's compilation
+    # of those clips read as "the post's video, found outside the folder",
+    # and 19 of a 20-clip collection were left out.
+    pack_stems = {_script_stem(str(s.get("name") or "")).strip().lower()
+                  for s in scripts if s.get("pack")} - {""}
+    by_folder: dict[str, list[VideoSpec]] = {}
+    for v in in_big:
+        by_folder.setdefault(v.pack, []).append(v)
+    for vs in by_folder.values():
+        paired = sum(1 for v in vs if v.name and Path(v.name).stem.strip().lower() in pack_stems)
+        if len(vs) >= 3 and paired >= 0.8 * len(vs):
+            related += [v for v in vs if v not in related]
     rel = [r for r in related if r.duration and not r.failed]
     for v in in_big:
         if v in related:

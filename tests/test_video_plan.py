@@ -917,3 +917,23 @@ class TestBooruHostInNames:
         assert res["roles"][own.url] == "chosen"
         assert res["roles"][copy.url] == "alternate"
         assert {res["roles"][v.url] for v in others} == {"unrelated"}
+
+    def test_a_folder_of_scripted_clips_is_the_posts_collection(self):
+        # A collection post: the folder holds each clip with a script of its
+        # name; a reply links a compilation of them all with its own script.
+        # The compilation read as "the post's video found outside the folder"
+        # and the folder's clips as another scripter's archive.
+        folder = "https://mega.nz/folder/mockcoll#key"
+        comp = _v("https://mega.nz/file/mockcomp#key", "[MockArtist] Animation collection Scripted By Fan.mp4",
+                  duration=1278.0, size=500_000_000)
+        clips = []
+        for i, (name, dur) in enumerate([("Fox_Doggy_Loop_HD.mp4", 12.6), ("Fox Part 3_HD.mp4", 82.7),
+                                         ("Cat_Full_HD.mp4", 90.0), ("Shark_Missionary_POV.mp4", 38.0)]):
+            v = _p(f"{folder}/file/c{i}", name, pack=folder)
+            v.duration = dur
+            clips.append(v)
+        res = plan_videos([comp, *clips], Prefs(), title="[MockArtist] Animation collection, 4 free scripts",
+                          scripts=[{"name": "MockArtist Animation collection Scripted By Fan.funscript", "duration": 1278.0},
+                                   *[{"name": v.name.rsplit(".", 1)[0] + ".funscript", "duration": 0, "pack": True} for v in clips]])
+        assert res["roles"][comp.url] == "chosen"
+        assert {res["roles"][v.url] for v in clips} == {"chosen"}
