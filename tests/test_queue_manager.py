@@ -1560,3 +1560,23 @@ class TestLongHostTitles:
         assert QueueManager._video_suffix(item, Path("Work.mkv")) == ".mkv"
         item.resolved_url = ""
         assert QueueManager._video_suffix(item, Path("Work (Complete)")) == ".mp4"
+
+
+class TestOneLinkOneFile:
+    def test_a_link_sent_in_two_groups_is_fetched_once(self):
+        # A post's "video and script download" archive went in as the work's
+        # file and again in a script group: fetched twice, the second copy
+        # was filed as "<Work> (Alt 2).funscript".
+        qm = QueueManager()
+        arc = "https://pixeldrain.com/u/MkArc001"
+        pair = qm.add_pair(
+            name="Mock Work",
+            groups=[
+                {"name": "Main", "video_urls": [arc], "script_urls": ["https://h/mock.funscript"],
+                 "filenames": {arc: "Mock Work.rar"}},
+                {"name": "Alt 2", "script_urls": [arc]},
+            ],
+        )
+        assert [i.url for i in pair.items].count(arc) == 1
+        kept = next(i for i in pair.items if i.url == arc)
+        assert kept.group == "Main" and kept.filename == "Mock Work.rar"

@@ -431,6 +431,22 @@ class QueueManager:
                 item.duration = float(grp_durations.get(url) or 0.0)
                 pair.items.append(item)
 
+        # One link is one file: sent twice (a post's "video and script
+        # download" archive, once as the work's file and once in a script
+        # group) it was fetched twice and the second copy filed as
+        # "<Work> (Alt 2).funscript" — a 106 MB rar under a script's name.
+        # The first mention wins.
+        seen: set[str] = set()
+        kept: list[PairItem] = []
+        for it in pair.items:
+            if it.url in seen:
+                logger.info("Pair '%s': %s listed twice, kept once (%s)",
+                            name, it.url[:80], it.group)
+                continue
+            seen.add(it.url)
+            kept.append(it)
+        pair.items = kept
+
         if any(it.file_type == FileType.VIDEO and not it.is_bundle
                and Path(it.filename).suffix.lower() not in self._AUDIO_EXTS for it in pair.items):
             for it in pair.items:
