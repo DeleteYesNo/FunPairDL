@@ -16,6 +16,7 @@ def detect_provider(url: str) -> str:
         "mega.co.nz": "mega",
         "gofile.io": "gofile",
         "iwara.tv": "iwara",
+        "iwara.ai": "iwara",
         "discuss.eroscripts.com": "eroscripts",
         "hmvmania.com": "hmvmania",
         "rule34video.com": "rule34video",

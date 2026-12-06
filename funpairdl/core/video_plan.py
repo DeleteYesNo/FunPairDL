@@ -997,7 +997,7 @@ def _same_pack_twins(k1: str, k2: str) -> bool:
     return bool(a | b) and len(a & b) / len(a | b) >= 0.6
 
 
-_SITE_ID_RE = re.compile(r"(?:iwara\.tv|rule34video\.com)/videos?/([A-Za-z0-9]{6,})", re.IGNORECASE)
+_SITE_ID_RE = re.compile(r"(?:iwara\.(?:tv|ai)|rule34video\.com)/videos?/([A-Za-z0-9]{6,})", re.IGNORECASE)
 _BRACKET_ID_RE = re.compile(r"\[([A-Za-z0-9]{10,24})\]")
 # A booru's post number: "rule34.xyz/post/2054889", "e621.net/posts/123456",
 # "rule34.xxx/index.php?page=post&s=view&id=9876543".

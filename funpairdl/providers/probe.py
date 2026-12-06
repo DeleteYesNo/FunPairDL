@@ -252,11 +252,11 @@ async def _probe_uncached(
     if provider == "rule34video":
         return await _probe_rule34video(url, session)
 
-    if provider == "ytdlp" or provider in {"rule34", "hanime1", "iwara", "bilibili"}:
-        result = await _probe_ytdlp(url, session)
-        if provider == "iwara" and not result.get("success") and "login" in str(result.get("error", "")).lower():
-            result = await _iwara_gone_check(url, result)
-        return result
+    if provider == "iwara":
+        return await _probe_iwara(url, session)
+
+    if provider == "ytdlp" or provider in {"rule34", "hanime1", "bilibili"}:
+        return await _probe_ytdlp(url, session)
 
     if provider == "gofile":
         return await _probe_gofile(url, settings, session)
@@ -364,25 +364,33 @@ def _meta_fields(meta: dict) -> dict:
     return out
 
 
-async def _iwara_gone_check(url: str, result: dict) -> dict:
-    """yt-dlp says "Video may need login" for an iwara video that no longer
-    exists, too. Iwara's API tells the two apart: 404 = deleted (the post's
-    video is gone), anything else = it really needs an account."""
-    import re as _re
-    m = _re.search(r"/video/([A-Za-z0-9]+)", url)
-    if not m:
-        return result
+async def _probe_iwara(url: str, session: aiohttp.ClientSession) -> dict:
+    """Iwara (iwara.tv and iwara.ai): the API's video record carries the
+    upload's size, frame and length (older uploads lack the last two: read
+    from the file's header then); a deleted video is a 404 there."""
     try:
-        from curl_cffi import requests as creq
-
-        def _get():
-            return creq.get(f"https://api.iwara.tv/video/{m.group(1)}", impersonate="chrome", timeout=20)
-        r = await asyncio.to_thread(_get)
-        if r.status_code == 404:
-            return {"success": False, "error": "Video not found (404) on iwara — deleted or made private"}
-    except Exception as e:  # noqa: BLE001 — keep yt-dlp's answer
-        logger.debug("iwara API check failed for %s: %s", url[:80], e)
-    return result
+        from funpairdl.providers.iwara import lookup
+        info = await asyncio.wait_for(asyncio.to_thread(lookup, url), timeout=60)
+        if not (info["duration"] and info["width"] and info["height"]):
+            m = await _meta_from_formats([{"url": info["url"]}], session)
+            for k in ("duration", "width", "height"):
+                info[k] = info[k] or m.get(k)
+        fmt = {"height": info["height"] or 0, "width": info["width"] or 0, "size": info["size"], "format_id": info["format"]}
+        return {
+            "success": True,
+            "provider": "iwara",
+            "title": info["title"],
+            "filename": info["title"],
+            "size": info["size"],
+            "formats": [fmt],
+            "width": info["width"],
+            "height": info["height"],
+            "duration": info["duration"],
+            "thumbnail": info["thumbnail"],
+        }
+    except Exception as e:
+        logger.warning("iwara probe failed for %s: %s", url[:80], e)
+        return {"success": False, "error": str(e) or type(e).__name__}
 
 
 async def _duration_from_formats(formats: list[dict], session: aiohttp.ClientSession) -> float | None:

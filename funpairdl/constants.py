@@ -76,6 +76,7 @@ VIDEO_HOSTS = [
     "mega.nz",
     "mega.co.nz",
     "iwara.tv",
+    "iwara.ai",
     "rule34video.com",
     "rule34.xxx",
     "hanime1.me",

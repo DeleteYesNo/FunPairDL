@@ -1,98 +1,149 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
-from urllib.parse import urlparse
+import re
+from urllib.parse import parse_qs, urlparse
 
 from funpairdl.providers.base import BaseProvider, ResolvedFile
 from funpairdl.utils.filename import sanitize_filename
 
 logger = logging.getLogger("funpairdl.providers.iwara")
 
+# Iwara runs two sites on one API (api.iwara.tv): iwara.tv and iwara.ai
+# (since 2026-11). The API answers a video only for the site it belongs to,
+# told by the X-Site header; asked for the other one it says
+# {"message": "errors.differentSite", "siteId": "iwara_ai"}. yt-dlp sends no
+# X-Site and knows no iwara.ai URLs, so neither site goes through it now.
+_API = "https://api.iwara.tv"
+_SITES = {"iwara": "www.iwara.tv", "iwara_ai": "www.iwara.ai"}
+# The salt Iwara's player mixes into X-Version (same as yt-dlp's extractor).
+_SALT = "mSvL05GfEmeEmsEYfGCnVpEjYgTJraJN"
+_ID_RE = re.compile(r"/videos?/([A-Za-z0-9]+)")
+_QUALITY = {"preview": 0, "360": 1, "540": 2, "Source": 9}
+
+GONE = "Video not found (404) on iwara — deleted or made private"
+
+
+def is_iwara_host(host: str) -> bool:
+    host = (host or "").lower()
+    return any(host == d or host.endswith("." + d) for d in ("iwara.tv", "iwara.ai"))
+
+
+def video_id(url: str) -> str:
+    m = _ID_RE.search(urlparse(url).path)
+    return m.group(1) if m else ""
+
+
+def site_of(url: str) -> str:
+    """The X-Site a page URL's own site sends."""
+    host = (urlparse(url).hostname or "").lower()
+    return _SITES["iwara_ai"] if host.endswith("iwara.ai") else _SITES["iwara"]
+
+
+def x_version(file_url: str) -> str:
+    up = urlparse(file_url)
+    expires = parse_qs(up.query).get("expires", [""])[0]
+    file_id = up.path.rstrip("/").split("/")[-1]
+    return hashlib.sha1(f"{file_id}_{expires}_{_SALT}".encode()).hexdigest()
+
+
+def pick_format(files: list[dict]) -> dict | None:
+    """The best rendition: Source, else the tallest numbered one."""
+    def rank(f):
+        name = str(f.get("name") or "")
+        return _QUALITY.get(name, int(name) / 1000 if name.isdigit() else -1)
+    usable = [f for f in files if (f.get("src") or {}).get("download") or (f.get("src") or {}).get("view")]
+    return max(usable, key=rank) if usable else None
+
+
+def format_url(fmt: dict) -> str:
+    src = fmt.get("src") or {}
+    u = src.get("download") or src.get("view") or ""
+    return "https:" + u if u.startswith("//") else u
+
+
+def describe_error(video: dict) -> str:
+    msg = str(video.get("message") or "")
+    if msg == "errors.notFound":
+        return GONE
+    if msg == "errors.privateVideo":
+        return "Private video on iwara — needs login"
+    return f"Iwara says: {msg}" if msg else "Iwara gave no video file"
+
+
+def fetch_video(url: str) -> dict:
+    """The API's video record (blocking). Follows a differentSite answer to
+    the site the API names, so a video linked under the other domain works."""
+    from curl_cffi import requests as creq
+
+    vid = video_id(url)
+    if not vid:
+        raise ValueError(f"Not a video: {url}")
+    site = site_of(url)
+    for _ in range(2):
+        r = creq.get(f"{_API}/video/{vid}", headers={"X-Site": site},
+                     impersonate="chrome", timeout=20)
+        data = r.json()
+        other = _SITES.get(str(data.get("siteId") or ""))
+        if data.get("message") == "errors.differentSite" and other and other != site:
+            site = other
+            continue
+        break
+    data["_site"] = site
+    return data
+
+
+def fetch_files(file_url: str) -> list[dict]:
+    from curl_cffi import requests as creq
+
+    r = creq.get(file_url, headers={"X-Version": x_version(file_url)}, impersonate="chrome", timeout=20)
+    r.raise_for_status()
+    return r.json()
+
+
+def lookup(url: str) -> dict:
+    """Video record + best rendition (blocking). Raises ValueError with a
+    message the panel can classify (404 = gone) when there is no file."""
+    video = fetch_video(url)
+    if video.get("message") or not video.get("fileUrl"):
+        raise ValueError(describe_error(video))
+    fmt = pick_format(fetch_files(video["fileUrl"]))
+    if not fmt:
+        raise ValueError("Iwara gave no video file")
+    f = video.get("file") or {}
+    return {
+        "title": str(video.get("title") or video_id(url) or "iwara_video"),
+        "url": format_url(fmt),
+        "format": str(fmt.get("name") or ""),
+        # The record's file is the upload, i.e. the Source rendition.
+        "size": int(f.get("size") or 0) if fmt.get("name") == "Source" else 0,
+        "width": f.get("width"), "height": f.get("height"),
+        "duration": f.get("duration"),
+        "site": video["_site"],
+        "thumbnail": f"https://files.iwara.tv/image/thumbnail/{f['id']}/thumbnail-00.jpg" if f.get("id") else "",
+    }
+
 
 class IwaraProvider(BaseProvider):
-    """Provider for Iwara.tv. Uses yt-dlp for URL extraction.
-    Iwara serves HLS streams - the user currently downloads with
-    'Download HLS Streams' browser extension.
-    We'll support both yt-dlp extraction and HLS download."""
+    """Iwara (iwara.tv and iwara.ai) through its own API: the video record
+    names the file list, whose Source rendition is a plain ranged mp4."""
 
     @staticmethod
     def can_handle(url: str) -> bool:
-        host = (urlparse(url).hostname or "").lower()
-        return "iwara.tv" in host
+        return is_iwara_host(urlparse(url).hostname or "")
 
     @property
     def name(self) -> str:
         return "iwara"
 
     async def resolve(self, url: str, **kwargs) -> ResolvedFile:
-        """Try to resolve Iwara video URL using yt-dlp."""
-
-        def _extract():
-            import yt_dlp
-            base_opts = {
-                "quiet": True,
-                "no_warnings": True,
-                "extract_flat": False,
-            }
-
-            # Strategy 1: impersonation (best for Cloudflare-protected sites)
-            try:
-                from yt_dlp.networking.impersonate import ImpersonateTarget
-                opts = {**base_opts, "impersonate": ImpersonateTarget(client="chrome")}
-                with yt_dlp.YoutubeDL(opts) as ydl:
-                    return ydl.extract_info(url, download=False)
-            except ImportError:
-                pass  # curl_cffi not installed
-            except Exception as e1:
-                logger.debug("yt-dlp impersonation failed for %s: %s", url[:60], e1)
-
-            # Strategy 2: clean extraction
-            with yt_dlp.YoutubeDL(base_opts) as ydl:
-                return ydl.extract_info(url, download=False)
-
-        try:
-            info = await asyncio.wait_for(asyncio.to_thread(_extract), timeout=120)
-        except Exception as e:
-            logger.warning("yt-dlp failed for Iwara URL %s: %s", url, e)
-            # Fallback: return URL as-is, user may need browser extension
-            return ResolvedFile(
-                direct_url=url,
-                filename=sanitize_filename(url.split("/")[-1]) + ".mp4",
-                total_size=0,
-                supports_range=False,
-                is_hls=True,
-            )
-
-        if not info:
-            raise ValueError(f"Could not extract info from: {url}")
-
-        # Get the best format URL
-        video_url = info.get("url", "")
-        if not video_url:
-            formats = info.get("formats", [])
-            if formats:
-                # Pick best quality
-                best = formats[-1]
-                video_url = best.get("url", "")
-
-        title = info.get("title", "iwara_video")
-        ext = info.get("ext", "mp4")
-        filename = sanitize_filename(f"{title}.{ext}")
-        filesize = info.get("filesize") or info.get("filesize_approx") or 0
-
-        # Check if it's HLS
-        is_hls = False
-        if video_url.endswith(".m3u8") or ".m3u8?" in video_url:
-            is_hls = True
-
-        http_headers = info.get("http_headers", {})
-
+        info = await asyncio.wait_for(asyncio.to_thread(lookup, url), timeout=90)
         return ResolvedFile(
-            direct_url=video_url,
-            filename=filename,
-            total_size=filesize,
-            supports_range=not is_hls,
-            is_hls=is_hls,
-            headers=http_headers,
+            direct_url=info["url"],
+            filename=sanitize_filename(f"{info['title']}.mp4"),
+            total_size=info["size"],
+            supports_range=True,
+            headers={"Referer": f"https://{info['site']}/", "Origin": f"https://{info['site']}"},
         )

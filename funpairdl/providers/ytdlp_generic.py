@@ -15,6 +15,8 @@ _SKIP_DOMAINS = [
     "mega.nz",
     "mega.co.nz",
     "gofile.io",
+    "iwara.tv",
+    "iwara.ai",
     "discuss.eroscripts.com",
     "eroscripts-discourse.eroscripts.com",
     "hmvmania.com",
