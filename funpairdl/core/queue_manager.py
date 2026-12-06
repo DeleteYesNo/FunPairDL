@@ -374,6 +374,7 @@ class QueueManager:
             # Other links to the same video, tried only when the chosen fails.
             grp_alternates = grp.get("alternates") or {}
             grp_durations = grp.get("durations") or {}
+            grp_set_labels = grp.get("set_labels") or {}
 
             if grp_name != "Main":
                 pair.alt_group_config[grp_name] = {
@@ -429,6 +430,8 @@ class QueueManager:
                     group=grp_name,
                 )
                 item.duration = float(grp_durations.get(url) or 0.0)
+                item.set_label = str(grp_set_labels.get(url) or "").strip()
+                item.filename = self._with_set_label(item.filename, item.set_label)
                 pair.items.append(item)
 
         # One link is one file: sent twice (a post's "video and script
@@ -648,7 +651,8 @@ class QueueManager:
                         item.total_bytes = int(meta.size)
                         changed = True
                     if meta.filename:
-                        item.filename = sanitize_filename(meta.filename)
+                        item.filename = self._with_set_label(
+                            sanitize_filename(meta.filename), item.set_label)
                         changed = True
                     if changed:
                         updated = True
@@ -1255,7 +1259,7 @@ class QueueManager:
             if resolved.total_size:
                 item.total_bytes = resolved.total_size
             if resolved.filename:
-                item.filename = resolved.filename
+                item.filename = self._with_set_label(resolved.filename, item.set_label)
 
             # Push the freshly-resolved name/size to the UI immediately —
             # without this the row stays blank until the whole pair's
@@ -2057,6 +2061,9 @@ class QueueManager:
         "pump": "V1", "lube": "V1", "v1": "V1",
         "valve": "V2", "v2": "V2",
         "a0": "A0", "a1": "A1", "a2": "A2",
+        # Nipple-toy channels (UFO TW / ESP32 players): files of their set,
+        # never a stroke script of their own. No device axis drives them.
+        "lnip": "Lnip", "rnip": "Rnip",
     }
 
     @classmethod
@@ -2098,6 +2105,31 @@ class QueueManager:
                 return canonical, part
         # No known axis found → main axis (L0)
         return "L0", ""
+
+    @classmethod
+    def _with_set_label(cls, filename: str, label: str) -> str:
+        """``filename`` with `` (label)`` put in after its base name and
+        before any axis suffix: ``X.pitch.funscript`` + soothing →
+        ``X (soothing).pitch.funscript``. A post with several sets under the
+        same names labels each by its spoiler; the server's own name (probe,
+        resolve) has no label, and without it the sets collided into
+        "(Alt)", "(Alt 2 2)"... Unchanged when the label is already there."""
+        label = (label or "").strip()
+        if not label or not filename.lower().endswith(".funscript"):
+            return filename
+        if f"({label.lower()})" in filename.lower():
+            return filename
+        stem = filename[:-len(".funscript")]
+        canonical, suffix = cls._parse_axis(filename)
+        parts = stem.split(".")
+        cut = len(parts)
+        if suffix:
+            for i in range(len(parts) - 1, 0, -1):
+                if re.sub(r"\s*\(\d+\)$", "", parts[i]) == suffix or parts[i] == suffix:
+                    cut = i
+                    break
+        base, tail = ".".join(parts[:cut]), "".join("." + p for p in parts[cut:])
+        return f"{base.rstrip()} ({label}){tail}.funscript"
 
     @classmethod
     def _axis_from_prefixed(cls, part: str) -> str:
@@ -3447,11 +3479,33 @@ class QueueManager:
         "Work (nude)" -> "stockings"), else whatever follows their common
         prefix ("Work 4K" next to "Work" -> "4K"). Empty when nothing does,
         and the group label then falls back to the scripter or "Alt"."""
+        from funpairdl.core.video_plan import _ENCODE_TOKEN_RE, _STOP_WORDS, _SYNONYMS
         stem, pstem = Path(name).stem, Path(primary_name).stem
+        norm = lambda w: _SYNONYMS.get(w.lower(), w.lower())  # noqa: E731
+        theirs_w = {norm(w) for w in re.findall(r"[A-Za-z0-9]+", pstem)}
+
+        def only_here(text: str, stop: frozenset = frozenset()) -> list[str]:
+            uniq: list[str] = []
+            for w in re.findall(r"[A-Za-z0-9]+", text):
+                lw = norm(w)
+                if (lw in theirs_w or lw in stop or _ENCODE_TOKEN_RE.match(lw)
+                        or lw in {u.lower() for u in uniq}):
+                    continue
+                uniq.append(w)
+            return uniq
+
         theirs = {t.strip().lower() for t in cls._TAG_RE.findall(pstem)}
         tags = [t.strip() for t in cls._TAG_RE.findall(stem)
                 if t.strip() and t.strip().lower() not in theirs]
         if tags:
+            # A re-upload's title brackets its encode ("Primrose - NoMaleVA
+            # [NO WM] [Magikal3D] [4K] [60FPS]"): when its own tags are only
+            # that, a word of its own outside the brackets is what the
+            # variant is. Any other tag ("(Moans, No X-ray)") is the label.
+            if all(t.isascii() and not only_here(t, _STOP_WORDS) for t in tags):
+                bare = only_here(cls._TAG_RE.sub(" ", stem), _STOP_WORDS)
+                if bare:
+                    return lib.sanitize_label(" ".join(bare), fallback="")
             return lib.sanitize_label(" ".join(tags), fallback="")
         i = 0
         while i < min(len(stem), len(pstem)) and stem[i].lower() == pstem[i].lower():
@@ -3461,15 +3515,7 @@ class QueueManager:
             return rest
         # Names that part early ("pip-ember-alt-scene-3" beside "[Studio]
         # Lumi (Ember alt) scene 3"): the words only this one has.
-        from funpairdl.core.video_plan import _ENCODE_TOKEN_RE, _SYNONYMS
-        norm = lambda w: _SYNONYMS.get(w.lower(), w.lower())  # noqa: E731
-        theirs_w = {norm(w) for w in re.findall(r"[A-Za-z0-9]+", pstem)}
-        uniq: list[str] = []
-        for w in re.findall(r"[A-Za-z0-9]+", stem):
-            lw = norm(w)
-            if lw in theirs_w or _ENCODE_TOKEN_RE.match(lw) or lw in {u.lower() for u in uniq}:
-                continue
-            uniq.append(w)
+        uniq = only_here(stem)
         return lib.sanitize_label(" ".join(uniq), fallback="") if uniq else rest
 
     _VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".wmv", ".ts", ".flv"}

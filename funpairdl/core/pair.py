@@ -66,6 +66,10 @@ class PairItem:
     # Seconds, as the panel probed it (0 = unknown): the split pairs
     # scripts with videos by it, as the panel's preview did.
     duration: float = 0.0
+    # The set a script belongs to when one post has several sets under the
+    # same names ("soothing", "exciting"): kept in its filename however the
+    # name is replaced later (probe, resolve).
+    set_label: str = ""
 
     @property
     def progress(self) -> float:
@@ -91,6 +95,7 @@ class PairItem:
             "alternates": list(self.alternates),
             "tried_urls": list(self.tried_urls),
             "duration": self.duration,
+            "set_label": self.set_label,
             "error_message": self.error_message,
             "segments": [
                 {
@@ -124,6 +129,7 @@ class PairItem:
         item.alternates = [str(u) for u in (d.get("alternates") or []) if u]
         item.tried_urls = [str(u) for u in (d.get("tried_urls") or []) if u]
         item.duration = float(d.get("duration") or 0.0)
+        item.set_label = str(d.get("set_label") or "")
         item.segments = [
             SegmentInfo(**s) for s in d.get("segments", [])
         ]

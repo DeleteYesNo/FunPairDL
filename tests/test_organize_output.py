@@ -691,6 +691,16 @@ class TestVariantTag:
         assert QueueManager._variant_tag("Work (stockings).mp4", "Work (nude).mp4") == "stockings"
         assert QueueManager._variant_tag("[Auth] Work [4K].mp4", "[Auth] Work [1080p].mp4") == "4K"
 
+    def test_a_word_outside_the_brackets_names_the_variant(self):
+        # A re-upload's title brackets its encode; what sets it apart is the
+        # bare word ("no male voice" — not "4K 60FPS").
+        assert QueueManager._variant_tag(
+            "Lumi - NoMaleVA [NO WM] [StudioX] [4K] [60FPS].mp4",
+            "[StudioX] Lumi Scene [NO WM].mp4") == "NoMaleVA"
+        # A tag that says something stays the label.
+        assert QueueManager._variant_tag(
+            "Lumi 9 extra words here (Moans, No X-ray).mp4", "Lumi 9.mp4") == "Moans, No X-ray"
+
     def test_suffix_after_common_prefix(self):
         assert QueueManager._variant_tag("Work 4K.mp4", "Work.mp4") == "4K"
 
@@ -821,6 +831,41 @@ class TestScriptSetVariants:
                                            "pitch": "Studio Date (Heroine B).pitch.funscript",
                                            "surge": "Studio Date (Heroine B).surge.funscript"}
 
+    def test_sets_named_by_their_spoilers_are_variants(self, tmp_path):
+        # The panel names each set by its spoiler ("(soothing)" …): the
+        # shortest-named is Main, the others variants by their label.
+        _touch(tmp_path / "v.mp4")
+        names = [f"Work ({lb}){ax}.funscript" for lb, axes in (
+            ("soothing", ("", ".pitch", ".roll")), ("medium", ("", ".pitch", ".roll", ".surge")),
+            ("exciting", ("", ".pitch", ".roll", ".surge"))) for ax in axes]
+        for n in names:
+            _touch(tmp_path / n)
+        pair = _make_pair(str(tmp_path), "Work", [
+            PairItem(url="http://x/v.mp4", filename="v.mp4", file_type=FileType.VIDEO),
+            *(PairItem(url=f"http://x/{i}", filename=n, file_type=FileType.FUNSCRIPT) for i, n in enumerate(names)),
+        ])
+        _organize(pair)
+        v = _variants(tmp_path)
+        assert set(v) == {"Main", "soothing", "exciting"}
+        assert set(v["Main"]["files"]) == {"L0", "pitch", "roll", "surge"}
+        assert set(v["soothing"]["files"]) == {"L0", "pitch", "roll"}
+
+    def test_nipple_channels_stay_with_their_set(self, tmp_path):
+        # ".Lnip"/".Rnip" (nipple-toy players) are channels of a set, not a
+        # stroke script of their own labelled "(Lnip)".
+        _touch(tmp_path / "v.mp4")
+        names = ["Work.funscript", "Work.Lnip.funscript", "Work.Rnip.funscript", "Work.pitch.funscript"]
+        for n in names:
+            _touch(tmp_path / n)
+        pair = _make_pair(str(tmp_path), "Work", [
+            PairItem(url="http://x/v.mp4", filename="v.mp4", file_type=FileType.VIDEO),
+            *(PairItem(url=f"http://x/{i}", filename=n, file_type=FileType.FUNSCRIPT) for i, n in enumerate(names)),
+        ])
+        _organize(pair)
+        v = _variants(tmp_path)
+        assert set(v) == {"Main"}
+        assert v["Main"]["files"]["Lnip"] == "Work.Lnip.funscript"
+
     def test_easy_and_invert_takes_are_labelled(self, tmp_path):
         _touch(tmp_path / "v.mp4")
         names = ["Site - Work.funscript", "Site - Work EASY.funscript", "Site - Work INVERT.funscript"]
@@ -932,3 +977,24 @@ def test_two_takes_of_one_axis_in_one_alt_group_are_two_variants(tmp_path):
     left = sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("Name"))
     assert left == []
     assert len(_variants(tmp_path)) == 3
+
+
+def test_set_label_survives_the_servers_own_name():
+    """A post's sets under the same names are told apart by their spoiler's
+    label; probe/resolve replace the panel's name with the server's, so the
+    label is put back in, before the axis suffix."""
+    from funpairdl.core.pair import FileType, PairItem
+    from funpairdl.core.queue_manager import QueueManager as QM
+
+    assert QM._with_set_label("Demo Work.funscript", "soothing") == "Demo Work (soothing).funscript"
+    assert QM._with_set_label("Demo Work.pitch.funscript", "soothing") == "Demo Work (soothing).pitch.funscript"
+    assert QM._with_set_label("Demo Work.Lnip.funscript", "exciting") == "Demo Work (exciting).Lnip.funscript"
+    assert QM._with_set_label("Demo Work.twist(1).funscript", "soothing") == "Demo Work (soothing).twist(1).funscript"
+    # already labelled (the panel's own name), no label, or not a script
+    assert QM._with_set_label("Demo Work (soothing).roll.funscript", "soothing") == "Demo Work (soothing).roll.funscript"
+    assert QM._with_set_label("Demo Work.funscript", "") == "Demo Work.funscript"
+    assert QM._with_set_label("Demo Work.mp4", "soothing") == "Demo Work.mp4"
+
+    item = PairItem(url="https://example.test/a.funscript", filename="a.funscript",
+                    file_type=FileType.FUNSCRIPT, set_label="soothing")
+    assert PairItem.from_dict(item.to_dict()).set_label == "soothing"

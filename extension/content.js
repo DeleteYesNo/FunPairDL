@@ -40,6 +40,7 @@ const VIDEO_PRIORITY = {
   "rule34video.com": 4,
   "rule34.xxx": 4,
   "iwara.tv": 5,
+  "iwara.ai": 5,
   "hanime1.me": 6,
   "bilibili.com": 7,
   "b23.tv": 7,
@@ -94,6 +95,8 @@ const AXIS_SUFFIXES = [
   "twist", "surge", "sway", "roll", "pitch", "vibe", "vibration", "vib",
   "pump", "stroke", "suck", "valve", "lube",
   "L0", "L1", "L2", "L3", "R0", "R1", "R2", "V0", "V1", "V2", "A0", "A1", "A2",
+  // Nipple-toy channels (UFO TW / ESP32 players)
+  "Lnip", "Rnip",
 ];
 const AXIS_SUFFIX_SET = new Set(AXIS_SUFFIXES.map((s) => s.toLowerCase()));
 // Spellings of the main (stroke) axis — shown as "main", never as an axis tag.
@@ -621,6 +624,7 @@ function extractOtherLinks(containerEl) {
 function extractLinksFromElement(containerEl, isOP) {
   const videos = [];
   const scripts = [];
+  const setLabels = new Map();  // script url → the label of the set it sits in
 
   // Video: embedded <video> tags
   containerEl.querySelectorAll("video source[src]").forEach((source) => {
@@ -771,6 +775,7 @@ function extractLinksFromElement(containerEl, isOP) {
         filename: fname, axis, isMultiAxis: axis !== "main",
         author: author, note: _linkNote(link),
       });
+      setLabels.set(fullUrl, _scriptSetLabel(link));
     }
   });
 
@@ -789,6 +794,7 @@ function extractLinksFromElement(containerEl, isOP) {
             filename: fname, axis, isMultiAxis: axis !== "main",
             author: author, note: _linkNote(link),
           });
+          setLabels.set(fullUrl, _scriptSetLabel(link));
         }
       }
     });
@@ -824,7 +830,53 @@ function extractLinksFromElement(containerEl, isOP) {
     if (!videos.some((x) => x.url === v.url)) videos.push(v);
   }
 
+  _labelRepeatedScripts(scripts, (s) => setLabels.get(s.url) || "");
   return { videos, scripts };
+}
+
+// The label of the spoiler a script link sits in — "(soothing)" in
+// <details><summary>(soothing)</summary>… — or "" when it sits in none or
+// the summary is no short label.
+function _scriptSetLabel(linkEl) {
+  try {
+    const det = linkEl.closest("details");
+    const sum = det && det.querySelector(":scope > summary");
+    if (!sum) return "";
+    const t = (sum.textContent || "").replace(/[\u200b-\u200d\ufeff]/g, "")
+      .replace(/\s+/g, " ").trim().replace(/^[(\[（【]\s*(.*?)\s*[)\]）】]$/, "$1").replace(/[:：]$/, "").trim();
+    return t.length > 0 && t.length <= 30 && !/\.funscript$/i.test(t) ? t : "";
+  } catch (e) { return ""; }
+}
+
+// One post giving several sets of one script under the same file names
+// (a soft, a medium and an intense take, each set in its own spoiler):
+// as names they are all "<Work>.funscript", "<Work>.pitch.funscript"…, so
+// the backend saw one set with numbered copies. Each set's label goes into
+// its names — "<Work> (soothing).pitch.funscript" — making them variant
+// sets. Pure: labelOf(script) → label.
+function _labelRepeatedScripts(scripts, labelOf) {
+  const byName = new Map();
+  for (const s of scripts) {
+    const k = (s.filename || "").toLowerCase();
+    if (!byName.has(k)) byName.set(k, new Set());
+    byName.get(k).add(labelOf(s));
+  }
+  const repeated = [...byName.values()].some((ls) => ls.size >= 2 && ![...ls].includes(""));
+  if (!repeated) return scripts;
+  for (const s of scripts) {
+    const label = labelOf(s);
+    const name = s.filename || "";
+    if (!label || !/\.funscript$/i.test(name)) continue;
+    const stem = name.replace(/\.funscript$/i, "");
+    const dot = s.axis && s.axis !== "main" ? stem.lastIndexOf(".") : -1;
+    const base = dot > 0 ? stem.slice(0, dot) : stem;
+    const axis = dot > 0 ? stem.slice(dot) : "";
+    s.filename = `${base} (${label})${axis}.funscript`;
+    // The backend renames a script after the server's own name; the label
+    // goes along apart so it is put back into that name.
+    s.setLabel = label;
+  }
+  return scripts;
 }
 
 // ─── Section-based OP parsing (for multi-video collection posts) ───
@@ -2099,6 +2151,7 @@ async function sendPairToServer(data) {
       script_urls: g.scriptUrls || [],
       script_authors: g.scriptAuthors || {},
       filenames: g.filenames || {},
+      set_labels: g.setLabels || {},  // script url → label of its set (_labelRepeatedScripts)
       sizes: g.sizes || {},   // probed byte sizes {url: bytes}, >0 only
       bundle_plan: g.bundlePlan || {},  // bundle file url → sub-group label
       alternates: g.alternates || {},   // chosen video url → fallback urls
@@ -3447,7 +3500,7 @@ async function handleSingleSend(panel, parsed, sendBtn, preferredResolution, aut
   // bucket first is to keep the group association after resolution.
   const buckets = {}; // groupName → { videoUrls, scriptUrls, scriptAuthorMap }
   function _bucket(g) {
-    if (!buckets[g]) buckets[g] = { videoUrls: [], scriptUrls: [], scriptAuthorMap: {}, filenames: {}, bundlePlan: {}, alternates: {}, durations: {} };
+    if (!buckets[g]) buckets[g] = { videoUrls: [], scriptUrls: [], scriptAuthorMap: {}, filenames: {}, bundlePlan: {}, alternates: {}, durations: {}, setLabels: {} };
     return buckets[g];
   }
   const bundlePlan = panel._bundlePlan || {};
@@ -3523,6 +3576,7 @@ async function handleSingleSend(panel, parsed, sendBtn, preferredResolution, aut
     // back to guessing by document order. External-host rows carry a
     // "[External] …" placeholder, not a filename; the probe names those.
     if (script.filename && !script.isExternal) b.filenames[script.url] = script.filename;
+    if (script.setLabel) b.setLabels[script.url] = script.setLabel;
     if (bundlePlan[script.url]) b.bundlePlan[script.url] = bundlePlan[script.url];
   });
 
@@ -3545,6 +3599,8 @@ async function handleSingleSend(panel, parsed, sendBtn, preferredResolution, aut
     const resolvedFilenames = {};
     resolvedV.forEach((u, i) => { if (b.filenames[b.videoUrls[i]]) resolvedFilenames[u] = b.filenames[b.videoUrls[i]]; });
     resolvedS.forEach((u, i) => { if (b.filenames[b.scriptUrls[i]]) resolvedFilenames[u] = b.filenames[b.scriptUrls[i]]; });
+    const resolvedSetLabels = {};
+    resolvedS.forEach((u, i) => { if (b.setLabels[b.scriptUrls[i]]) resolvedSetLabels[u] = b.setLabels[b.scriptUrls[i]]; });
     // Probed byte sizes keyed by resolved URL — the backend seeds each
     // item's total_bytes from these so Size shows immediately in the queue.
     const resolvedSizes = {};
@@ -3566,6 +3622,7 @@ async function handleSingleSend(panel, parsed, sendBtn, preferredResolution, aut
       scriptUrls: resolvedS,
       scriptAuthors: resolvedAuthors,
       filenames: resolvedFilenames,
+      setLabels: resolvedSetLabels,
       sizes: resolvedSizes,
       bundlePlan: resolvedPlan,
       alternates: resolvedAlternates,

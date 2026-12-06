@@ -20,6 +20,10 @@ class PairGroupSpec(BaseModel):
     # only guess a name from the URL (a random file id), which breaks pair
     # naming and video↔script stem matching when a bundle is sent expanded.
     filenames: dict[str, str] | None = None
+    # {script url: label} — one post's sets of a script under the same names,
+    # each in its own spoiler: the label goes into the item's name and stays
+    # there when the server's own name replaces the panel's.
+    set_labels: dict[str, str] | None = None
     # {url: size_bytes} — probed sizes from the extension's /probe cache
     # (only entries > 0). Lets queued items show Size/ETA immediately
     # instead of waiting for a download slot to resolve.

@@ -892,6 +892,30 @@ check("other link: pixeldrain is no other link", ctx._otherLinkHost("https://pix
   check("forum gate: the next request still runs", await Promise.race([next, deadline]), 200);
 }
 
+// One post, three sets of one script under the same names, each in a
+// spoiler: the spoiler's label goes into each set's names.
+{
+  const mk = (url, filename, axis, label) => ({ url, filename, axis, _l: label });
+  const sets = [
+    mk("a1", "Work.funscript", "main", "soothing"), mk("a2", "Work.pitch.funscript", "pitch", "soothing"),
+    mk("b1", "Work.funscript", "main", "medium"), mk("b2", "Work.pitch.funscript", "pitch", "medium"),
+    mk("c1", "Work.funscript", "main", "exciting"), mk("c2", "Work.surge.funscript", "surge", "exciting"),
+  ];
+  ctx._labelRepeatedScripts(sets, (s) => s._l);
+  check("repeated sets: L0 named by its spoiler", sets[0].filename, "Work (soothing).funscript");
+  check("repeated sets: axis stays last", sets[3].filename, "Work (medium).pitch.funscript");
+  check("repeated sets: a name only one set has is labelled too", sets[5].filename, "Work (exciting).surge.funscript");
+  check("repeated sets: the label goes along apart for the backend", sets[2].setLabel, "medium");
+  const nip = [mk("n1", "Work.Lnip.funscript", "lnip", "soothing"), mk("n2", "Work.Lnip.funscript", "lnip", "medium")];
+  ctx._labelRepeatedScripts(nip, (s) => s._l);
+  check("repeated sets: nipple channel keeps its suffix last", nip[0].filename, "Work (soothing).Lnip.funscript");
+  check("detectAxis knows the nipple channels", ctx.detectAxis("Work.Rnip.funscript"), "rnip");
+  const lone = [mk("x", "Work.funscript", "main", "Script"), mk("y", "Work.pitch.funscript", "pitch", "Script")];
+  ctx._labelRepeatedScripts(lone, (s) => s._l);
+  check("one set in a spoiler keeps its names", lone[0].filename, "Work.funscript");
+  check("one set in a spoiler sends no label", lone[0].setLabel, undefined);
+}
+
 if (failures) {
   console.error(`\n${failures} assertion(s) failed`);
   process.exit(1);
