@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import ssl
@@ -52,8 +53,11 @@ def parse_duration(html: str) -> float | None:
 
 
 def parse_title(html: str) -> str:
+    """The page title without a trailing " | Site" / " - Site" (PimpBunny
+    adds one; rule34video does not)."""
     m = _TITLE_RE.search(html)
-    return " ".join(unescape(m.group(1)).split()) if m else ""
+    title = " ".join(unescape(m.group(1)).split()) if m else ""
+    return re.sub(r"\s+[|\u2013-]\s*(?:PimpBunny|Rule34Video)\s*$", "", title, flags=re.IGNORECASE)
 
 
 def select_source(sources: list[dict], preferred_resolution: str) -> dict | None:
@@ -67,17 +71,44 @@ def select_source(sources: list[dict], preferred_resolution: str) -> dict | None
     return next((s for s in sources if s["height"] == target), sources[-1])
 
 
-async def fetch_page(session: aiohttp.ClientSession, url: str) -> tuple[str, str]:
+def _fetch_page_as_browser(url: str, site: str) -> tuple[str, str]:
+    from curl_cffi import requests as creq
+
+    r = creq.get(url, impersonate="chrome", timeout=30, allow_redirects=True)
+    if r.status_code == 404:
+        raise ValueError(f"{site} video not found (404): {url}")
+    if r.status_code >= 400:
+        raise ValueError(f"{site} page answered {r.status_code}: {url}")
+    return r.text, str(r.url)
+
+
+async def fetch_page(session: aiohttp.ClientSession, url: str,
+                     site: str = "Rule34Video") -> tuple[str, str]:
     """(html, final url). A missing video page raises 'not found (404)' so
-    the panel files the post as gone, not as a download failure."""
-    async with session.get(
-        url, headers={"User-Agent": BROWSER_USER_AGENT}, allow_redirects=True,
-        timeout=aiohttp.ClientTimeout(total=30),
-    ) as resp:
-        if resp.status == 404:
-            raise ValueError(f"Rule34Video video not found (404): {url}")
-        resp.raise_for_status()
-        return await resp.text(errors="ignore"), str(resp.url)
+    the panel files the post as gone, not as a download failure.
+
+    PimpBunny answers aiohttp's handshake with 403 (and a lapsed
+    certificate) while a browser's gets the page: its page is fetched
+    through curl_cffi as a browser, as other such sites are. Its files come
+    through aiohttp as usual. Rule34video stays on aiohttp: its 403s are a
+    block of the app (2026-12-01) and are not worked around."""
+    if site == "PimpBunny":
+        return await asyncio.to_thread(_fetch_page_as_browser, url, site)
+
+    async def _go(verify: bool):
+        async with session.get(
+            url, headers={"User-Agent": BROWSER_USER_AGENT}, allow_redirects=True,
+            ssl=verify, timeout=aiohttp.ClientTimeout(total=30),
+        ) as resp:
+            if resp.status == 404:
+                raise ValueError(f"{site} video not found (404): {url}")
+            resp.raise_for_status()
+            return await resp.text(errors="ignore"), str(resp.url)
+    try:
+        return await _go(True)
+    except (aiohttp.ClientSSLError, ssl.SSLError) as e:
+        logger.warning("%s certificate rejected (%s) — retrying without verification", site, e)
+        return await _go(False)
 
 
 async def head_file(session: aiohttp.ClientSession, url: str, headers: dict) -> tuple[str, int]:
@@ -96,8 +127,42 @@ async def head_file(session: aiohttp.ClientSession, url: str, headers: dict) -> 
     try:
         return await _go(True)
     except (aiohttp.ClientSSLError, ssl.SSLError) as e:
-        logger.warning("Rule34Video CDN certificate rejected (%s) — retrying without verification", e)
+        logger.warning("Video file host certificate rejected (%s) — retrying without verification", e)
         return await _go(False)
+
+
+async def resolve_kvs(url: str, preferred: str, site: str) -> ResolvedFile:
+    """A KVS video page (rule34video, pimpbunny): the preferred rendition,
+    else the highest one. A rendition whose file errors (pimpbunny's 720p
+    answered 502 while the others served) falls back to the next lower."""
+    async with aiohttp.ClientSession() as session:
+        html, page_url = await fetch_page(session, url, site)
+        sources = parse_sources(html)
+        src = select_source(sources, preferred)
+        if not src:
+            raise ValueError(f"No video sources on {site} page: {url}")
+        headers = {"User-Agent": BROWSER_USER_AGENT, "Referer": page_url}
+        order = [src] + [s for s in reversed(sources) if s is not src]
+        last: Exception | None = None
+        for cand in order:
+            try:
+                final_url, size = await head_file(session, cand["url"], headers)
+                src = cand
+                break
+            except aiohttp.ClientResponseError as e:
+                logger.warning("%s %dp file failed (%s) — trying another", site, cand["height"], e.status)
+                last = e
+        else:
+            raise last or ValueError(f"No video sources on {site} page: {url}")
+    title = parse_title(html) or urlparse(page_url).path.rstrip("/").split("/")[-1]
+    logger.info("%s resolved: %s -> %dp, %d bytes", site, url[:70], src["height"], size)
+    return ResolvedFile(
+        direct_url=final_url,
+        filename=sanitize_filename(title + ".mp4"),
+        total_size=size,
+        supports_range=True,
+        headers=headers,
+    )
 
 
 class Rule34VideoProvider(BaseProvider):
@@ -114,21 +179,22 @@ class Rule34VideoProvider(BaseProvider):
         return "rule34video"
 
     async def resolve(self, url: str, **kwargs) -> ResolvedFile:
-        preferred = kwargs.get("preferred_resolution", "best")
-        async with aiohttp.ClientSession() as session:
-            html, page_url = await fetch_page(session, url)
-            sources = parse_sources(html)
-            src = select_source(sources, preferred)
-            if not src:
-                raise ValueError(f"No video sources on Rule34Video page: {url}")
-            headers = {"User-Agent": BROWSER_USER_AGENT, "Referer": page_url}
-            final_url, size = await head_file(session, src["url"], headers)
-        title = parse_title(html) or urlparse(page_url).path.rstrip("/").split("/")[-1]
-        logger.info("Rule34Video resolved: %s -> %dp, %d bytes", url[:70], src["height"], size)
-        return ResolvedFile(
-            direct_url=final_url,
-            filename=sanitize_filename(title + ".mp4"),
-            total_size=size,
-            supports_range=True,
-            headers=headers,
-        )
+        return await resolve_kvs(url, kwargs.get("preferred_resolution", "best"), "Rule34Video")
+
+
+class PimpBunnyProvider(BaseProvider):
+    """pimpbunny.com video pages: the same KVS player config as rule34video,
+    under a randomly named variable that yt-dlp's generic KVS extractor
+    (it looks for "flashvars") does not find."""
+
+    @staticmethod
+    def can_handle(url: str) -> bool:
+        host = (urlparse(url).hostname or "").lower().removeprefix("www.")
+        return host == "pimpbunny.com" and urlparse(url).path.startswith("/videos/")
+
+    @property
+    def name(self) -> str:
+        return "pimpbunny"
+
+    async def resolve(self, url: str, **kwargs) -> ResolvedFile:
+        return await resolve_kvs(url, kwargs.get("preferred_resolution", "best"), "PimpBunny")

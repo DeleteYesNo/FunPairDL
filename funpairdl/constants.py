@@ -78,6 +78,7 @@ VIDEO_HOSTS = [
     "iwara.tv",
     "iwara.ai",
     "rule34video.com",
+    "pimpbunny.com",
     "rule34.xxx",
     "hanime1.me",
     "hmvmania.com",

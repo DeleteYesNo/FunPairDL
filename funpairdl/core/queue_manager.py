@@ -2099,7 +2099,11 @@ class QueueManager:
         # renamed a suction script to "<base>.funscript" and shoved the real
         # stroke script into an .alt folder. The whole component is kept as
         # the display suffix so the scripter's naming survives the rename.
-        for part in reversed(parts):
+        # Never the first component: that is the work's own name, and one
+        # that starts with an axis word ("surge-anal_1080p", "Pitch and
+        # Chord [Ezoid]") is a main script, not a surge/pitch one — taken
+        # for one, the work was left with no L0. (content.js skips it too.)
+        for part in reversed(parts[1:]):
             canonical = cls._axis_from_prefixed(part)
             if canonical:
                 return canonical, part

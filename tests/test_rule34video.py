@@ -47,3 +47,57 @@ def test_routing_goes_to_the_dedicated_provider_not_ytdlp():
     assert Rule34VideoProvider.can_handle(url)
     assert not YtdlpGenericProvider.can_handle(url)
     assert ProviderRegistry().get_provider(url).name == "rule34video"
+
+
+# PimpBunny: the same KVS config under a random variable name, and a site
+# suffix on the title.
+PB_PAGE = """<html><head><title>Sample Scene | PimpBunny</title>
+<script type="application/ld+json">{"duration": "PT0H21M44S"}</script></head>
+<body><script>var tq1234567 = {
+  video_id: '200', video_title: 'Sample Scene',
+  video_url: 'https://pimpbunny.com/get_file/30/aa/200000/200/200_360p.mp4/?v-acctoken=a',
+  video_url_text: '360p',
+  video_alt_url2: 'https://pimpbunny.com/get_file/30/bb/200000/200/200_720p.mp4/?v-acctoken=b',
+  video_alt_url2_text: '720p', video_alt_url2_hd: '1',
+  video_alt_url4: 'https://pimpbunny.com/get_file/30/cc/200000/200/200_1440p.mp4/?v-acctoken=c',
+  video_alt_url4_text: '1440p'
+};window['player_obj'] = kt_player('kt_player', '', '100%', '100%', tq1234567);</script></body></html>"""
+
+
+def test_pimpbunny_page_reads_like_rule34video():
+    assert [s["height"] for s in parse_sources(PB_PAGE)] == [360, 720, 1440]
+    assert parse_title(PB_PAGE) == "Sample Scene"
+    assert parse_duration(PB_PAGE) == 1304
+
+
+def test_pimpbunny_routing_goes_to_its_provider_not_ytdlp():
+    from funpairdl.providers.rule34video import PimpBunnyProvider
+
+    url = "https://pimpbunny.com/videos/sample-scene/"
+    assert detect_provider(url) == "pimpbunny"
+    assert PimpBunnyProvider.can_handle(url)
+    assert not PimpBunnyProvider.can_handle("https://pimpbunny.com/models/someone/")
+    assert not YtdlpGenericProvider.can_handle(url)
+    assert ProviderRegistry().get_provider(url).name == "pimpbunny"
+
+
+def test_a_failing_rendition_falls_back_to_the_next_lower(monkeypatch):
+    import asyncio
+
+    import aiohttp
+
+    from funpairdl.providers import rule34video as R
+
+    async def fake_page(session, url, site="Rule34Video"):
+        return PB_PAGE, url
+
+    async def fake_head(session, url, headers):
+        if "1440p" in url:
+            raise aiohttp.ClientResponseError(None, (), status=502)
+        return url + "&final", 1000
+
+    monkeypatch.setattr(R, "fetch_page", fake_page)
+    monkeypatch.setattr(R, "head_file", fake_head)
+    rf = asyncio.run(R.resolve_kvs("https://pimpbunny.com/videos/sample-scene/", "best", "PimpBunny"))
+    assert "200_720p.mp4" in rf.direct_url and rf.total_size == 1000
+    assert rf.filename == "Sample Scene.mp4"

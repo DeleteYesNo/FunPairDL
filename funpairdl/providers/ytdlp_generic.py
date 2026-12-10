@@ -21,6 +21,7 @@ _SKIP_DOMAINS = [
     "eroscripts-discourse.eroscripts.com",
     "hmvmania.com",
     "rule34video.com",
+    "pimpbunny.com",
     "drive.google.com",
     "drive.usercontent.google.com",
     "socigames.com",

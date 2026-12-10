@@ -38,6 +38,7 @@ const VIDEO_PRIORITY = {
   "gofile.io": 3,
   // Video sites (yt-dlp supported)
   "rule34video.com": 4,
+  "pimpbunny.com": 4,
   "rule34.xxx": 4,
   "iwara.tv": 5,
   "iwara.ai": 5,
@@ -293,6 +294,7 @@ function getVideoLabel(url) {
     if (host.includes("mega")) return "MEGA";
     if (host.includes("gofile")) return "GoFile";
     if (host.includes("rule34video")) return "Rule34Video";
+    if (host === "pimpbunny.com") return "PimpBunny";
     if (host === "rule34.xyz") return "Rule34.XYZ";
     if (host.includes("rule34")) return "Rule34";
     if (host.includes("iwara")) return "Iwara";

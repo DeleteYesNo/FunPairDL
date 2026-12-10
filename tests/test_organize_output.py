@@ -998,3 +998,13 @@ def test_set_label_survives_the_servers_own_name():
     item = PairItem(url="https://example.test/a.funscript", filename="a.funscript",
                     file_type=FileType.FUNSCRIPT, set_label="soothing")
     assert PairItem.from_dict(item.to_dict()).set_label == "soothing"
+
+
+def test_a_name_that_starts_with_an_axis_word_is_a_main_script():
+    from funpairdl.core.queue_manager import QueueManager as QM
+
+    assert QM._parse_axis("surge-demo_1080p.funscript") == ("L0", "")
+    assert QM._parse_axis("Pitch and Chord [Demo].funscript") == ("L0", "")
+    # a qualified axis after the name still counts
+    assert QM._parse_axis("Demo.suckManual.funscript")[0] != "L0"
+    assert QM._parse_axis("Demo.twist_v2.funscript")[1] == "twist_v2"

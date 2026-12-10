@@ -249,8 +249,8 @@ async def _probe_uncached(
     provider = detect_provider(url)
 
     # For yt-dlp sites, extract format info
-    if provider == "rule34video":
-        return await _probe_rule34video(url, session)
+    if provider in ("rule34video", "pimpbunny"):
+        return await _probe_rule34video(url, session, provider)
 
     if provider == "iwara":
         return await _probe_iwara(url, session)
@@ -796,8 +796,9 @@ async def _probe_hmvmania(url: str, session: aiohttp.ClientSession) -> dict:
         return {"success": False, "error": str(e)}
 
 
-async def _probe_rule34video(url: str, session: aiohttp.ClientSession) -> dict:
-    """Rule34Video: the renditions from the page's player config (sized with
+async def _probe_rule34video(url: str, session: aiohttp.ClientSession,
+                             provider: str = "rule34video") -> dict:
+    """Rule34Video and PimpBunny (both KVS): the renditions from the page's player config (sized with
     a 1-byte ranged GET each), the length from its JSON-LD, the frame from
     the largest file's header."""
     try:
@@ -805,10 +806,11 @@ async def _probe_rule34video(url: str, session: aiohttp.ClientSession) -> dict:
             fetch_page, head_file, parse_duration, parse_sources, parse_title,
         )
 
-        html, page_url = await fetch_page(session, url)
+        site = "PimpBunny" if provider == "pimpbunny" else "Rule34Video"
+        html, page_url = await fetch_page(session, url, site)
         sources = parse_sources(html)
         if not sources:
-            return {"success": False, "error": "No video sources on Rule34Video page"}
+            return {"success": False, "error": f"No video sources on {site} page"}
         headers = {"User-Agent": BROWSER_USER_AGENT, "Referer": page_url}
 
         async def _size(src: dict) -> int:
@@ -819,11 +821,12 @@ async def _probe_rule34video(url: str, session: aiohttp.ClientSession) -> dict:
 
         sizes = await asyncio.gather(*[_size(s) for s in sources])
         formats = [{"height": s["height"], "size": z, "format_id": ""} for s, z in zip(sources, sizes)]
-        meta = await _meta_from_formats([{"url": sources[-1]["url"], "http_headers": headers}], session)
+        live = [s for s, z in zip(sources, sizes) if z] or sources
+        meta = await _meta_from_formats([{"url": live[-1]["url"], "http_headers": headers}], session)
         title = parse_title(html)
         return {
             "success": True,
-            "provider": "rule34video",
+            "provider": provider,
             "title": title,
             "filename": (title + ".mp4") if title else "",
             "formats": formats,

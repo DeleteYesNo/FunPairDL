@@ -20,6 +20,7 @@ def detect_provider(url: str) -> str:
         "discuss.eroscripts.com": "eroscripts",
         "hmvmania.com": "hmvmania",
         "rule34video.com": "rule34video",
+        "pimpbunny.com": "pimpbunny",
         "drive.google.com": "gdrive",
         "drive.usercontent.google.com": "gdrive",
         "socigames.com": "socigames",
