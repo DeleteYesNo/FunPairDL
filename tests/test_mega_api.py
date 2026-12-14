@@ -150,6 +150,28 @@ def test_parse_mega_url_folder_file():
     }
 
 
+def test_parse_mega_url_sub_folder():
+    # A link to one folder inside a share names it after "/folder/".
+    assert parse_mega_url("https://mega.nz/folder/FoLdEr12#fkey/folder/SuB00001") == {
+        "type": "folder", "handle": "FoLdEr12", "key": "fkey", "sub": "SuB00001",
+    }
+
+
+def test_nodes_under_keeps_only_the_linked_sub_folder():
+    nodes = [
+        {"h": "root", "p": "", "t": 1},
+        {"h": "other", "p": "root", "t": 1},
+        {"h": "o1", "p": "other", "t": 0},
+        {"h": "deep1", "p": "inner", "t": 0},   # listed before its parent folder
+        {"h": "sub", "p": "root", "t": 1},
+        {"h": "s1", "p": "sub", "t": 0},
+        {"h": "inner", "p": "sub", "t": 1},
+        {"h": "r1", "p": "root", "t": 0},
+    ]
+    assert sorted(n["h"] for n in mega_api.nodes_under(nodes, "sub")) == ["deep1", "inner", "s1"]
+    assert mega_api.nodes_under(nodes, "missing") == []
+
+
 def test_parse_mega_url_v1_file():
     # "#!HANDLE!KEY" splits to ["", "HANDLE", "KEY"] — the empty first part
     # must be skipped (was a latent bug returning handle="").

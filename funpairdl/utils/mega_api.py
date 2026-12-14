@@ -444,11 +444,20 @@ def parse_mega_url(url: str) -> dict | None:
                         "folder_key": frag_parts[0],
                         "file_handle": frag_parts[2],
                     }
-            return {
+            out = {
                 "type": parts[0],
                 "handle": parts[1],
                 "key": fragment.split("/")[0] if "/" in fragment else fragment,
             }
+            # mega.nz/folder/HANDLE#KEY/folder/SUB: one folder inside the
+            # share. Read as the share itself, a comment's link to one
+            # work's sub-folder listed the uploader's whole drive (2225
+            # files, 198 GB).
+            if parts[0] == "folder" and "/" in fragment:
+                frag_parts = fragment.split("/")
+                if len(frag_parts) >= 3 and frag_parts[1] == "folder" and frag_parts[2]:
+                    out["sub"] = frag_parts[2]
+            return out
 
     # V1 URLs: mega.nz/#!HANDLE!KEY or mega.nz/#F!HANDLE!KEY
     if fragment and "!" in fragment:
@@ -596,6 +605,25 @@ def _media_fields(media: dict) -> dict:
     return out
 
 
+def nodes_under(nodes: list[dict], folder: str) -> list[dict]:
+    """The nodes inside ``folder`` (any depth) of a share's node list."""
+    inside = {folder}
+    out: list[dict] = []
+    pending = list(nodes)
+    while True:
+        rest = []
+        for n in pending:
+            if n.get("p") in inside:
+                out.append(n)
+                if n.get("t") == 1:
+                    inside.add(n.get("h"))
+            else:
+                rest.append(n)
+        if len(rest) == len(pending):
+            return out
+        pending = rest
+
+
 async def probe_mega_folder(url: str) -> dict:
     """Probe a MEGA folder URL for file list with names and sizes."""
     import aiohttp
@@ -614,6 +642,10 @@ async def probe_mega_folder(url: str) -> dict:
 
         nodes = data.get("f", [])
         share_root = _share_root_handle(nodes)
+        if info.get("sub"):
+            nodes = nodes_under(nodes, info["sub"])
+            if not nodes:
+                return {"success": False, "error": "MEGA sub-folder not found in the share"}
         files = []
         total_size = 0
         decrypted = 0

@@ -22,6 +22,7 @@ _SKIP_DOMAINS = [
     "hmvmania.com",
     "rule34video.com",
     "pimpbunny.com",
+    "bunkr",  # every bunkr domain (bunkr.cr, bunkrr.su, ...); matched as a substring
     "drive.google.com",
     "drive.usercontent.google.com",
     "socigames.com",

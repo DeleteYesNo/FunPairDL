@@ -9,6 +9,11 @@ def detect_provider(url: str) -> str:
 
     host = host.lower().removeprefix("www.")
 
+    # Bunkr moves between domains (bunkr.cr/.si/.ph/.ru, bunkrr.su, ...).
+    from funpairdl.providers.bunkr import is_bunkr_host
+    if is_bunkr_host(host):
+        return "bunkr"
+
     # Specialized providers (checked first)
     provider_map = {
         "pixeldrain.com": "pixeldrain",
@@ -101,6 +106,8 @@ _PROVIDER_LABELS = {
     "mediafire": "MediaFire",
     "gdrive": "Google Drive",
     "vikingfile": "ViKiNG FiLE",
+    "pimpbunny": "PimpBunny",
+    "bunkr": "Bunkr",
 }
 
 

@@ -438,12 +438,21 @@ class QueueManager:
         # download" archive, once as the work's file and once in a script
         # group) it was fetched twice and the second copy filed as
         # "<Work> (Alt 2).funscript" — a 106 MB rar under a script's name.
-        # The first mention wins.
+        # The first mention wins. The same goes for a link the panel kept as
+        # a video's fallback: that archive is the video's other copy, never
+        # a script (Mari Iochi, 2026-12-14: its 144 MB rar was the iwara
+        # video's fallback and, from its "video and script download" text,
+        # also an external script — saved as "<Work> (rar).funscript").
         seen: set[str] = set()
+        fallbacks = {u for it in pair.items if it.file_type == FileType.VIDEO for u in it.alternates}
         kept: list[PairItem] = []
         for it in pair.items:
             if it.url in seen:
                 logger.info("Pair '%s': %s listed twice, kept once (%s)",
+                            name, it.url[:80], it.group)
+                continue
+            if it.file_type == FileType.FUNSCRIPT and it.url in fallbacks:
+                logger.info("Pair '%s': %s is a video's fallback, not a script (%s)",
                             name, it.url[:80], it.group)
                 continue
             seen.add(it.url)

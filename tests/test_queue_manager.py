@@ -1605,3 +1605,21 @@ class TestOneLinkOneFile:
         assert [i.url for i in pair.items].count(arc) == 1
         kept = next(i for i in pair.items if i.url == arc)
         assert kept.group == "Main" and kept.filename == "Mock Work.rar"
+
+    def test_a_video_fallback_sent_as_a_script_is_not_a_script(self):
+        # The post's "video and script download" archive was the video's
+        # fallback and also an external script in another group: saved as
+        # "<Work> (rar).funscript".
+        qm = QueueManager()
+        arc = "https://pixeldrain.com/u/MkArc002"
+        vid = "https://video.example/v/mock2"
+        pair = qm.add_pair(
+            name="Mock Work 2",
+            groups=[
+                {"name": "Main", "video_urls": [vid], "script_urls": ["https://h/mock2.funscript"],
+                 "alternates": {vid: [arc]}},
+                {"name": "Alt 1", "script_urls": [arc]},
+            ],
+        )
+        assert [i.url for i in pair.items] == [vid, "https://h/mock2.funscript"]
+        assert pair.items[0].alternates == [arc]

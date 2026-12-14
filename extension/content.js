@@ -61,6 +61,8 @@ const VIDEO_PRIORITY = {
   "faptap.net": 7,
   // Anonymous file host (token API; plain ranged file)
   "filester.gg": 3,
+  // Bunkr file pages (signed file link); every bunkr domain matches
+  "bunkr": 3,
   "filester.me": 3,
   // File host: single files and folders (a folder is a pack)
   "mediafire.com": 3,
@@ -295,6 +297,7 @@ function getVideoLabel(url) {
     if (host.includes("gofile")) return "GoFile";
     if (host.includes("rule34video")) return "Rule34Video";
     if (host === "pimpbunny.com") return "PimpBunny";
+    if (/(^|\.)bunkrr?\.[a-z]+$/.test(host)) return "Bunkr";
     if (host === "rule34.xyz") return "Rule34.XYZ";
     if (host.includes("rule34")) return "Rule34";
     if (host.includes("iwara")) return "Iwara";

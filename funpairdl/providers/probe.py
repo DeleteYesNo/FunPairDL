@@ -255,6 +255,9 @@ async def _probe_uncached(
     if provider == "iwara":
         return await _probe_iwara(url, session)
 
+    if provider == "bunkr":
+        return await _probe_bunkr(url, session)
+
     if provider == "ytdlp" or provider in {"rule34", "hanime1", "bilibili"}:
         return await _probe_ytdlp(url, session)
 
@@ -362,6 +365,34 @@ def _meta_fields(meta: dict) -> dict:
     if meta.get("width") and meta.get("height"):
         out["width"], out["height"] = int(meta["width"]), int(meta["height"])
     return out
+
+
+async def _probe_bunkr(url: str, session: aiohttp.ClientSession) -> dict:
+    """Bunkr: the signed file link its download page builds, sized with a
+    1-byte ranged GET, length and frame from the file's header."""
+    try:
+        from funpairdl.providers.bunkr import file_size, lookup
+
+        info = await asyncio.wait_for(asyncio.to_thread(lookup, url), timeout=90)
+        headers = {"User-Agent": BROWSER_USER_AGENT, "Referer": info["page"]}
+        size = await file_size(session, info["url"], headers)
+        meta = await _meta_from_formats([{"url": info["url"], "http_headers": headers}], session)
+        name = info["name"]
+        return {
+            "success": True,
+            "provider": "bunkr",
+            "title": name.rsplit(".", 1)[0] if "." in name else name,
+            "filename": name,
+            "size": size,
+            "formats": [{"height": meta.get("height") or 0, "width": meta.get("width") or 0,
+                         "size": size, "format_id": ""}],
+            "duration": meta.get("duration"),
+            **({"width": int(meta["width"]), "height": int(meta["height"])}
+               if meta.get("width") and meta.get("height") else {}),
+        }
+    except Exception as e:
+        logger.error("Bunkr probe failed for %s: %s", url[:80], e)
+        return {"success": False, "error": str(e)}
 
 
 async def _probe_iwara(url: str, session: aiohttp.ClientSession) -> dict:

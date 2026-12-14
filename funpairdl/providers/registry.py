@@ -10,6 +10,7 @@ from funpairdl.providers.gofile import GoFileProvider
 from funpairdl.providers.ytdlp_generic import YtdlpGenericProvider
 from funpairdl.providers.eroscripts import EroScriptsProvider
 from funpairdl.providers.hmvmania import HmvManiaProvider
+from funpairdl.providers.bunkr import BunkrProvider
 from funpairdl.providers.rule34video import PimpBunnyProvider, Rule34VideoProvider
 from funpairdl.providers.gdrive import GoogleDriveProvider
 from funpairdl.providers.socigames import SociGamesProvider
@@ -49,6 +50,7 @@ class ProviderRegistry:
             HmvManiaProvider(),
             Rule34VideoProvider(),
             PimpBunnyProvider(),
+            BunkrProvider(),
             GoogleDriveProvider(),
             SociGamesProvider(),
             E621Provider(),
